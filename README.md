@@ -1,6 +1,8 @@
 # ratelimit-spring-boot-starter
+
 [![CI](https://github.com/ketanbage282/ratelimit-spring-boot-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/ketanbage282/ratelimit-spring-boot-starter/actions/workflows/ci.yml)
 [![](https://jitpack.io/v/ketanbage282/ratelimit-spring-boot-starter.svg)](https://jitpack.io/#ketanbage282/ratelimit-spring-boot-starter)
+
 Annotation-driven rate limiting for Spring Boot. Add the dependency, put `@RateLimit` on a method, and you get 429 responses, Redis-backed limits shared across instances, and Micrometer metrics.
 
 ## Why this library?
@@ -11,15 +13,32 @@ Annotation-driven rate limiting for Spring Boot. Add the dependency, put `@RateL
 - **Observable:** `ratelimit.requests` counter tagged by endpoint and result
 - **Small:** no custom servers, no heavy dependencies
 
-## Quick start
+## Installation
+
+Add the JitPack repository:
+
+```xml
+<repositories>
+  <repository>
+    <id>jitpack.io</id>
+    <url>https://jitpack.io</url>
+  </repository>
+</repositories>
+```
+
+Then add the dependency:
 
 ```xml
 <dependency>
-  <groupId>io.github.ketanbage282</groupId>
+  <groupId>com.github.ketanbage282.ratelimit-spring-boot-starter</groupId>
   <artifactId>ratelimit-spring-boot-starter</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>v0.1.0</version>
 </dependency>
 ```
+
+Requires Java 17+ and Spring Boot 3.x.
+
+## Quick start
 
 ```java
 @RateLimit(key = "#userId", limit = 100, window = "1m")
@@ -27,12 +46,23 @@ Annotation-driven rate limiting for Spring Boot. Add the dependency, put `@RateL
 public List<Order> orders(@RequestParam String userId) { ... }
 ```
 
+- `key`: a SpEL expression (empty means one shared limit per method)
+- `limit`: maximum requests per window
+- `window`: `500ms`, `30s`, `5m`, `1h` or `1d`
+
 When the limit is exceeded, the client gets:
 
 ```
 HTTP/1.1 429 Too Many Requests
 Retry-After: 27
 {"error":"rate_limit_exceeded","retryAfterSeconds":27}
+```
+
+## Try the demo
+
+```bash
+docker compose up --build
+curl -i "http://localhost:8080/hello?userId=ketan"   # the 4th call within 30s returns 429
 ```
 
 ## Configuration
@@ -48,32 +78,22 @@ ratelimit:
 Keep Redis timeouts short so failure handling kicks in quickly:
 
 ```yaml
-spring.data.redis.connect-timeout: 1s
-spring.data.redis.timeout: 1s
+spring:
+  data:
+    redis:
+      connect-timeout: 1s
+      timeout: 1s
 ```
 
 ## Metrics
 
-With Actuator on the classpath: `GET /actuator/metrics/ratelimit.requests`, tagged `endpoint` and `result` (`allowed` or `blocked`).
+With Spring Boot Actuator and Micrometer on the classpath, the library records a `ratelimit.requests` counter tagged by `endpoint` and `result` (`allowed` or `blocked`):
 
-## How it works
+```
+GET /actuator/metrics/ratelimit.requests?tag=result:blocked
+```
 
-`@RateLimit` → AOP aspect → `RateLimiter` (Redis Lua script, wrapped by a failure-handling decorator, with an in-memory implementation) → allowed, or 429 with `Retry-After`.
-
-## Limitations and roadmap
-
-- [ ] Sliding window algorithm (the fixed window allows bursts at window edges)
-- [ ] Eviction of old keys in the in-memory limiter
-- [ ] Global servlet filter option
-- [ ] Publish to Maven Central
-
-## Contributing
-
-Issues and PRs are welcome. Build with `mvn clean install`. The Redis tests need Docker.
-
-## License
-
-Apache-2.0
+Expose the endpoint with `management.endpoints.web.exposure.include=health,metrics`.
 
 ## Benchmark
 
@@ -90,38 +110,27 @@ Because the load generator, app and Redis share one machine, treat these as rela
 
 Reproduce: `k6 run -e TARGET=limited bench/load-test.js`
 
-## Try the demo
+## How it works
 
-```bash
-docker compose up --build
-curl -i "http://localhost:8080/hello?userId=ketan"   # 4th call within 30s returns 429
-```
+`@RateLimit` → AOP aspect → `RateLimiter` (Redis Lua script, wrapped by a failure-handling decorator, plus an in-memory implementation) → allowed, or 429 with `Retry-After`.
 
-## Installation
-
-Add the JitPack repository:
-
-<repositories>
-  <repository>
-    <id>jitpack.io</id>
-    <url>https://jitpack.io</url>
-  </repository>
-</repositories>
-
-Then add the dependency:
-
-<dependency>
-  <groupId>com.github.ketanbage282.ratelimit-spring-boot-starter</groupId>
-  <artifactId>ratelimit-spring-boot-starter</artifactId>
-  <version>v0.1.0</version>
-</dependency>
-
+The Redis limiter uses a fixed window: an atomic `INCR` plus expiry in a single Lua script, one round trip per call.
 
 ## Limitations and roadmap
 
-- [ ] Sliding window algorithm, because the fixed window allows bursts at window edges (#6)
+The fixed window allows short bursts around window boundaries, and the in-memory limiter does not yet evict old keys.
+
+- [ ] Sliding window algorithm (#7)
 - [ ] Eviction of old keys in the in-memory limiter (#1)
 - [ ] Global servlet filter option (#8)
 - [ ] Publish to Maven Central
 
-Want to help? See the [good first issues](https://github.com/ketanbage282/ratelimit-spring-boot-starter/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or the [help wanted issues](https://github.com/ketanbage282/ratelimit-spring-boot-starter/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), and read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Want to help? See the [good first issues](https://github.com/ketanbage282/ratelimit-spring-boot-starter/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and read [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Contributing
+
+Issues and PRs are welcome. Build with `.\mvnw.cmd clean install` (`./mvnw clean install` on macOS/Linux). The Redis tests need Docker; without it they are skipped.
+
+## License
+
+Apache-2.0
